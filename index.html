@@ -106,8 +106,26 @@
   #picker { position:fixed; inset:0; background:#000b; display:none; align-items:center; justify-content:center; padding:16px; z-index:10; }
   #picker.open { display:flex; }
   #picker .card { width:100%; max-width:400px; max-height:90vh; overflow:auto; }
+  .beasts { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; }
+  .beast { margin:0; padding:8px 6px; font-size:1rem; line-height:1.1; border-color:#6f7ac0; display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .beast:not(:disabled):hover::before { content:none !important; }
+  .beast .art { display:block; width:80px; height:80px; }
+  .beast small { color:var(--mut); font-size:.8rem; }
+  .beast.k0 .art, .stage.k0 .monster { filter:brightness(0); opacity:.7; animation:none; }
+  .beast.k2 { border-color:var(--rank); }
+  .beast.k2 .art { filter:drop-shadow(0 0 6px var(--rank)); animation:float 1.2s steps(3) infinite alternate; }
+  .beast.k2 small { color:var(--acc); }
+  .stage { position:relative; margin:12px 0; }
+  .stage.k2 { cursor:pointer; background:radial-gradient(circle, color-mix(in srgb, var(--rank) 45%, transparent), transparent 70%); }
+  .stage.k2 .monster { filter:drop-shadow(0 0 10px var(--rank)); }
+  .stage.k2.roar .monster { animation:roar 1s steps(12); }
+  @keyframes roar { 20%,40%,60% { transform:translateX(-8px) scale(1.15); filter:brightness(2.2) drop-shadow(0 0 16px var(--rank)); } 30%,50%,70% { transform:translateX(8px) scale(1.15); } }
+  .stage i { position:absolute; bottom:8px; font-style:normal; font-size:1.3rem; color:var(--rank); opacity:0; pointer-events:none; animation:rise 2.4s steps(12) infinite; }
+  .stage i:nth-of-type(1) { left:8%; } .stage i:nth-of-type(2) { left:22%; animation-delay:.9s; } .stage i:nth-of-type(3) { left:34%; animation-delay:1.7s; }
+  .stage i:nth-of-type(4) { left:64%; animation-delay:.4s; } .stage i:nth-of-type(5) { left:78%; animation-delay:1.3s; } .stage i:nth-of-type(6) { left:90%; animation-delay:2s; }
+  @keyframes rise { 20% { opacity:1; } to { transform:translateY(-170px); opacity:0; } }
   @media (max-width:1000px) { main { order:-1; } aside { width:100%; max-width:440px; } }
-  @media (prefers-reduced-motion:reduce) { body, .monster, .arena .hero, .me .body, .fx { animation:none !important; } }
+  @media (prefers-reduced-motion:reduce) { body, .monster, .arena .hero, .me .body, .fx, .beast .art, .stage i { animation:none !important; } }
 </style>
 </head>
 <body data-zone="0">
@@ -958,7 +976,32 @@ function view(html, swappable = false) {
   document.body.dataset.zone = S ? S.round % 3 : 0;
   document.body.className = S ? "playing" : "";
   closePicker();
-  if (S) panels();
+  if (S) { panels(); if (!S.done) quitButton(); }
+}
+
+// Dos toques para salir: así no se pierde la partida sin querer.
+function quitButton() {
+  app.insertAdjacentHTML("beforeend", '<button id="quit" class="sec">Volver al menú</button>');
+  const b = document.getElementById("quit");
+  let armed = false;
+  b.onclick = () => {
+    if (armed) return leave();
+    armed = true;
+    b.textContent = S.daily ? "¿Salir? El reto de hoy contará como derrota" : "¿Salir? Se pierde esta partida";
+  };
+}
+
+function leave() {
+  if (S.daily) {
+    // El intento ya está gastado: salir lo cierra (como victoria si ya no quedaban jefes).
+    const won = S.beaten >= 3;
+    over(won ? "" : "Abandonaste el reto", won);
+  } else {
+    if (S.mode === "infinito") save.endless = Math.max(save.endless || 0, S.beaten);
+    else save.record = Math.max(save.record, S.total);
+    persist();
+  }
+  home();
 }
 
 function panels() {
@@ -1034,21 +1077,85 @@ const source = g => g.legend ? `Supera el reto diario cuando el jefe final sea $
 const ease = () => .6 + .4 * Math.min(1, save.unlocked.length / 12);
 const eased = list => list.map(b => ({ ...b, hp: Math.round(b.hp * ease()) }));
 
+// Descripción y truco de cada jefe: solo se ven cuando lo has derrotado.
+const LORE = {
+  cangrejo:  ["Lleva tantos siglos en el mismo arrecife que le han crecido corales en las pinzas. No ataca: espera a que te canses.", "No tiene trucos. Buen momento para lucir tus mejores palabras."],
+  globo:     ["Un pez tímido con muy mal genio. Cuando oye palabras largas se hincha hasta tapar la luz del fondo.", "Responde con palabras de 8 letras o menos."],
+  medusa:    ["Flota sin prisa y sin cerebro, pero sus tentáculos castigan a quien se lo piensa demasiado.", "Contesta antes de 15 segundos, aunque la palabra no sea la mejor."],
+  calamar:   ["Escribe con su propia tinta una lista de palabras prohibidas. Solo ha conseguido apuntar la letra «a».", "Busca respuestas sin ninguna «a»."],
+  tiburon:   ["Patrulla el mar abierto desde antes de que hubiera árboles. No sabe estarse quieto ni esperar.", "Ten clara la primera idea que te venga: solo hay 18 segundos."],
+  morena:    ["Vive en una grieta y guarda la electricidad de cada tormenta. Las consonantes le hacen cosquillas.", "Empieza tus palabras por vocal."],
+  pulpo:     ["Coleccionista compulsivo: en su cueva hay cascos, botas y algún arpón de buzos que no volvieron.", "No confíes en una sola pieza de equipo: te la puede quitar."],
+  sirena:    ["Su canto convierte cualquier respuesta corriente en un murmullo. Solo le impresiona lo que no había oído.", "Apunta a respuestas buenas o excelentes."],
+  cocodrilo: ["Se crió en un estuario y le cogió gusto al agua salada. Su primer mordisco es el peor.", "No gastes tu mejor palabra en la primera pregunta."],
+  leviatan:  ["La primera criatura que tuvo nombre. Las palabras vulgares resbalan por sus escamas.", "Evita las respuestas obvias: las malas no le hacen ni cosquillas."],
+  ballena:   ["Recuerda todas las palabras que se han dicho sobre el mar. Es tan grande que tarda un día en girarse.", "Sin trucos: necesitas mucho daño. Lleva el equipo que más sume."],
+  hidra:     ["Dos cabezas que nunca se ponen de acuerdo, salvo en una cosa: odian la «a» y las pausas.", "Sin «a» y en menos de 15 segundos."],
+  kraken:    ["Los mapas antiguos lo dibujan en los bordes, donde nadie había vuelto para corregir el dibujo.", "Te quita dos piezas y corre el reloj: responde rápido y seguro."],
+  poseidon:  ["El dueño del océano. Lleva milenios escuchando plegarias y ya solo atiende a las muy originales.", "Solo cuentan las respuestas normales, buenas y excelentes."],
+  megalodon: ["Se le dio por extinguido. Él no se ha enterado.", "14 segundos: escribe lo primero que valga."],
+  serpiente: ["Da la vuelta al mundo y se muerde la cola. Las palabras cortas le parecen una falta de respeto.", "Responde con 7 letras o más."],
+  abismo:    ["Nadie sabe qué forma tiene. Lo único que se ve desde arriba es el ojo, y que te está mirando.", "Busca lo raro: lo corriente hace la mitad."]
+};
+const RANKED = Object.entries(BOSSES).flatMap(([rank, list]) => list.map(b => ({ ...b, rank })));
+function beast(id) {
+  save.bestiary = save.bestiary || {};
+  return save.bestiary[id] = save.bestiary[id] || { wins: 0, losses: 0, best: 0 };
+}
+// 0 sin ver, 1 visto, 2 derrotado.
+const known = id => { const r = (save.bestiary || {})[id]; return !r ? 0 : r.wins ? 2 : 1; };
+
+function bestiary() {
+  S = null;
+  const seen = RANKED.filter(b => known(b.id)).length, beaten = RANKED.filter(b => known(b.id) === 2).length;
+  view(`<div class="card center"><h2>Bestiario</h2><p>Vistos ${seen}/${RANKED.length} · Derrotados ${beaten}/${RANKED.length}</p></div>` +
+    Object.entries(RANKS).map(([rank, r]) => `<div class="card"><h3 style="color:${r.color}">${r.name}</h3><div class="beasts">` +
+      BOSSES[rank].map(b => {
+        const k = known(b.id);
+        return `<button class="beast k${k}" data-id="${b.id}" style="--rank:${r.color}"><span class="art">${monsterArt(b.id)}</span>${k ? b.name : "???"}<small>${["Desconocido", "Visto", "★ Derrotado"][k]}</small></button>`;
+      }).join("") + "</div></div>").join("") + `<button id="menu" class="sec">Menú</button>`);
+  app.querySelectorAll(".beast").forEach(el => el.onclick = () => beastScreen(el.dataset.id));
+  document.getElementById("menu").onclick = home;
+}
+
+function beastScreen(id) {
+  const b = RANKED.find(x => x.id === id), r = RANKS[b.rank], k = known(id), log = (save.bestiary || {})[id];
+  const [story, tip] = LORE[id], prize = GEAR.find(g => g.drop === id);
+  const row = (name, value) => `<div class="hud"><span>${name}</span><span>${value}</span></div>`;
+  view(`<div class="card center"><span class="rank" style="background:${r.color}">${r.name}</span>
+    <div class="stage k${k}" id="stage" style="--rank:${r.color}"><div class="monster">${monsterArt(id)}</div>${k === 2 ? "<i>✦</i><i>✧</i><i>✦</i><i>✧</i><i>✦</i><i>✧</i>" : ""}</div>
+    <h2>${k ? b.name : "???"}</h2>
+    ${k ? `<p>Vida base: ${b.hp}</p><h3>Efecto</h3><p>${b.rule}</p>` : "<p>Desconocido. Todavía no te has cruzado con esta criatura.</p>"}
+    ${k === 1 ? "<p><b>Derrótalo para saber más.</b></p>" : ""}</div>
+    ${k === 2 ? `<div class="card"><h3>Historia</h3><p>${story}</p><h3>Cómo vencerlo</h3><p>${tip}</p></div>
+    <div class="card"><h3>Tus combates</h3>${row("Veces derrotado", log.wins)}${row("Veces que ha resistido", log.losses)}${row("Tu mejor golpe", log.best + " ⚔️")}${row("Primera victoria", log.first)}
+    ${prize ? `<p class="new"><span class="icon">${gearArt(prize.slot, prize.id)}</span>Su tesoro: ${prize.name}<br><small>${prize.text}<br>Se gana si es el jefe final del reto diario y lo superas.</small></p>` : ""}</div>` : ""}
+    <button id="back">Volver al bestiario</button><button id="menu" class="sec">Menú</button>`);
+  if (k === 2) document.getElementById("stage").onclick = e => {
+    const el = e.currentTarget;
+    el.classList.remove("roar"); void el.offsetWidth; el.classList.add("roar");
+  };
+  document.getElementById("back").onclick = bestiary;
+  document.getElementById("menu").onclick = home;
+}
+
 function home() {
   S = null;
-  view(`<h1>Marea</h1><div class="arena"><div class="hero">${heroArt(wornBySlot())}</div><div class="monster">${monsterArt(pick(["cangrejo", "pulpo", "tiburon", "leviatan", "medusa"]))}</div></div><p class="center">Gira, responde y tumba a los monstruos del fondo.</p>
+  view(`<h1>Marea</h1><div class="arena"><div class="hero">${heroArt(wornBySlot())}</div><div class="monster">${monsterArt(pick(["cangrejo", "medusa", "globo", ...Object.keys(save.bestiary || {})]))}</div></div><p class="center">Gira, responde y tumba a los monstruos del fondo.</p>
     <div class="card"><p>🎡 La ruleta decide el tipo de pregunta.${typeof window !== "undefined" && window.claude ? " Si tu palabra no está en la lista, decide el árbitro (Claude)." : ""}<br>⚔️ ${QUESTIONS} respuestas suman daño y luego peleas contra el jefe.<br>
     🤿 Supera el reto diario y gana una pieza de equipo al día.<br>🫧 Pasar o quedarte sin tiempo cuesta oxígeno.</p>
     <button id="go">Aventura</button>
     <button id="daily">Reto diario${save.daily && save.daily.day === today() && save.daily.log ? " · ver resumen" : ""}</button>
     <button id="endless">Infinito${save.endless ? ` · récord: ${save.endless} jefes` : ""}</button>
     <button id="rank" class="sec">Clasificación de hoy</button><button id="gear" class="sec">Equipo (${save.unlocked.length}/${GEAR.length})</button>
+    <button id="beasts" class="sec">Bestiario (${RANKED.filter(b => known(b.id) === 2).length}/${RANKED.length})</button>
     <p class="center">Récord de daño: ${save.record}</p><p class="center" style="font-size:.8em;opacity:.7">Listas ampliadas con datos de Wikcionario (CC BY-SA 4.0) y Wikidata (CC0).</p></div>`);
   document.getElementById("go").onclick = () => start("aventura");
   document.getElementById("daily").onclick = () => start("diario");
   document.getElementById("endless").onclick = () => start("infinito");
   document.getElementById("rank").onclick = ranking;
   document.getElementById("gear").onclick = () => gearScreen(home);
+  document.getElementById("beasts").onclick = bestiary;
 }
 
 function gearScreen(back) {
@@ -1097,6 +1204,7 @@ function intro() {
   const targets = SLOTS.filter(s => !banned.includes(s) && (S.daily || loadout()[s]))
     .map(s => [rnd(), s]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
   S.stolen = banned.concat(targets.slice(0, b.steals || 0));
+  beast(b.id); persist();
   view(`<div class="card center"><h2>${S.mode === "infinito" ? `Jefe ${S.round + 1}` : `Ronda ${S.round + 1} de 3`}</h2>
     ${S.daily ? `<p><b>Reto del ${S.day}</b>: ${S.rule.text}<br>Un solo intento: si pierdes, se acabó.</p>` : ""}<div class="monster">${monsterArt(b.id)}</div>
     <span class="rank" style="background:${RANKS[b.rank].color}">${RANKS[b.rank].name}</span>
@@ -1267,6 +1375,10 @@ function fight() {
   const hit = Math.round(S.dmg * final), win = hit >= b.hp;
   S.total += hit - S.dmg;
   if (win) S.beaten++;
+  const seen = beast(b.id);
+  seen.best = Math.max(seen.best, hit);
+  if (win) { seen.wins++; seen.first = seen.first || today(); } else seen.losses++;
+  persist();
   record();
   if (win && GEAR.some(g => g.heal && worn().includes(g.id))) S.air++;
   view(hud() + `<div class="card center"><div class="arena"><div class="hero">${heroArt(wornBySlot())}</div>
@@ -1301,6 +1413,7 @@ function over(title, won = false) {
   const mode = S.mode;
   const info = mode === "infinito" ? `Jefes derrotados: ${S.beaten} · Récord: ${save.endless} · Palabras gastadas: ${S.used.length}`
     : `Ronda ${S.round + 1} · Récord: ${save.record}`;
+  S.done = true;
   view(`<div class="card center"><h2>${title}</h2><div class="big">${S.total} ⚔️</div><p>${info}</p>
     <button id="again">Otra partida</button><button id="menu" class="sec">Menú</button></div>`);
   document.getElementById("again").onclick = () => start(mode);
