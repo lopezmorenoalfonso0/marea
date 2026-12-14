@@ -116,6 +116,7 @@
 <aside id="buffs"></aside>
 <div id="picker"></div>
 
+<script id="data" src="data.js"></script>
 <script id="core">
 // Cada categoría: [comunes, poco comunes, raras]. Sinónimos separados por "/".
 const CATS = {
@@ -298,6 +299,9 @@ for (const [cat, [tier, list]] of Object.entries(EXTRA)) {
 }
 const WORDS = [...Object.keys(CATS), ...Object.keys(FIVE)];
 
+// En estas categorías vale también el femenino de una palabra guardada en masculino.
+const GENDERED = ["Un animal", "Una profesión", "Un gentilicio", "Una virtud o un defecto"];
+
 // Una sola errata: cambio, falta, sobra o dos letras intercambiadas.
 function oneTypo(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
@@ -315,6 +319,11 @@ function findAnswer(cat, text) {
   const variants = [full, t, t.replace(/s$/, ""), t.replace(/es$/, ""), t.replace(/ces$/, "z")];
   // Primero lo escrito tal cual, para que "Las Palmas" no se confunda con "Palma".
   for (const v of variants) for (const item of POOL[cat]) if (item.forms.includes(v)) return { item, form: v };
+  if (GENDERED.includes(cat)) {
+    const one = t.replace(/s$/, "");
+    for (const v of [one.replace(/a$/, "o"), one.replace(/a$/, ""), one.replace(/esa$/, "es"), one.replace(/triz$/, "tor")])
+      if (v !== one) for (const item of POOL[cat]) if (item.forms.includes(v)) return { item, form: one };
+  }
   if (t.length < 6) return null;
   for (const item of POOL[cat]) {
     const form = item.forms.find(f => f.length >= 6 && f[0] === t[0] && oneTypo(t, f));
@@ -464,6 +473,18 @@ Un material|barro,arcilla,arena,hielo,cera,pegamento,pintura,cuerda,alambre,ladr
     if (!x.forms.some(f => seen.has(f))) { POOL[cat].push(x); x.forms.forEach(f => seen.add(f)); }
   }));
 });
+
+// Ampliación masiva (data.js): "palabra/alias:nivel" o, en las categorías con fecha, "nombre:año".
+if (typeof MASSIVE !== "undefined") for (const [cat, list] of Object.entries(MASSIVE)) {
+  const seen = new Set(POOL[cat].flatMap(x => x.forms)), isDated = cat in DATED;
+  for (const row of list.split(",")) {
+    const [text, value] = row.split(":"), forms = text.split("/");
+    if (forms.some(f => seen.has(f))) continue;
+    forms.forEach(f => seen.add(f));
+    // Ya vienen normalizadas: no se repite el trabajo al cargar.
+    POOL[cat].push({ name: forms[0], forms, extra: true, ...(isDated ? { year: +value } : { level: +value }) });
+  }
+}
 
 // Nivel de la respuesta, de 0 (mala) a 4 (excelente).
 function levelOf(type, cat, item, form, cut) {
@@ -1020,7 +1041,7 @@ function home() {
     <button id="daily">Reto diario${save.daily && save.daily.day === today() && save.daily.log ? " · ver resumen" : ""}</button>
     <button id="endless">Infinito${save.endless ? ` · récord: ${save.endless} jefes` : ""}</button>
     <button id="rank" class="sec">Clasificación de hoy</button><button id="gear" class="sec">Equipo (${save.unlocked.length}/${GEAR.length})</button>
-    <p class="center">Récord de daño: ${save.record}</p></div>`);
+    <p class="center">Récord de daño: ${save.record}</p><p class="center" style="font-size:.8em;opacity:.7">Listas ampliadas con datos de Wikcionario (CC BY-SA 4.0) y Wikidata (CC0).</p></div>`);
   document.getElementById("go").onclick = () => start("aventura");
   document.getElementById("daily").onclick = () => start("diario");
   document.getElementById("endless").onclick = () => start("infinito");
