@@ -333,7 +333,9 @@ function findAnswer(cat, text) {
 }
 
 const plain = w => w.replace(/[ &]/g, "");
-const base = cat => POOL[cat].filter(x => !x.learned);
+// Las preguntas se plantean solo con respuestas conocidas (listas a mano, sin las de nivel excelente).
+// La ampliación masiva y lo aprendido del árbitro sirven para aceptar, no para preguntar.
+const base = cat => POOL[cat].filter(x => !x.extra && !x.learned && !(x.level >= 4));
 function lettersFor(cat, type) {
   if (type === "contiene") return pairsFor(cat);
   // Sin: vocales que se pueden prohibir dejando bastantes opciones.
